@@ -1,0 +1,18 @@
+{
+  "name": "lichess-game-review",
+  "version": "1.0.0",
+  "description": "Chess.com-style game review for lichess games, running Stockfish in the browser.",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "test": "node tools/test-review.mjs",
+    "openings": "node tools/build-openings.mjs",
+    "calibrate": "node tools/calibrate.mjs"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "chessground": "^9.2.1",
+    "stockfish": "^19.0.2"
+  }
+}

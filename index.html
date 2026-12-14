@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Review for lichess</title>
+<meta name="description" content="Free game review for lichess games: move classifications, accuracy, estimated game rating, phase ratings, coach explanations and retry mode. Runs Stockfish in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2381b64c'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'%3E%E2%98%85%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/chessground/chessground.base.css">
+<link rel="stylesheet" href="vendor/chessground/chessground.brown.css">
+<link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><span class="brand-mark">★</span> Game Review <span class="brand-sub">for lichess</span></a>
+  <nav>
+    <button id="btn-new" class="ghost" type="button">New review</button>
+    <a href="https://github.com/mje07/lichess-game-review" class="ghost">Source</a>
+  </nav>
+</header>
+
+<main class="layout">
+  <section class="board-col">
+    <div class="player" id="player-top"></div>
+    <div class="board-row">
+      <div class="evalbar" id="evalbar" aria-label="Evaluation bar"><div class="evalbar-white" id="evalbar-white"></div><span class="evalbar-val" id="evalbar-val"></span></div>
+      <div class="board-wrap" id="board-wrap">
+        <div id="board" class="cg-wrap"></div>
+        <div id="badge" class="badge" hidden></div>
+      </div>
+    </div>
+    <div class="player" id="player-bottom"></div>
+    <div class="controls">
+      <button type="button" data-nav="first" title="First move (Home)">⏮</button>
+      <button type="button" data-nav="prev" title="Previous move (←)">◀</button>
+      <button type="button" data-nav="next" title="Next move (→)">▶</button>
+      <button type="button" data-nav="last" title="Last move (End)">⏭</button>
+      <span class="sep"></span>
+      <button type="button" id="btn-flip" title="Flip board (F)">⇅</button>
+      <label class="toggle" title="Show the engine's best move as an arrow"><input type="checkbox" id="chk-best" checked> Best move</label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <!-- Import -->
+    <div class="card" id="import-card">
+      <h2>Review a game</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab active" data-tab="lichess-game">Lichess game</button>
+        <button type="button" role="tab" class="tab" data-tab="lichess-user">Lichess user</button>
+        <button type="button" role="tab" class="tab" data-tab="chesscom-user">Chess.com user</button>
+        <button type="button" role="tab" class="tab" data-tab="pgn">PGN</button>
+      </div>
+      <form class="tab-body" data-body="lichess-game">
+        <input id="in-lichess-game" placeholder="https://lichess.org/abcdEFGH or game ID" autocomplete="off">
+        <button type="submit" class="primary">Review</button>
+      </form>
+      <form class="tab-body" data-body="lichess-user" hidden>
+        <input id="in-lichess-user" placeholder="lichess username" autocomplete="off">
+        <button type="submit" class="primary">Find games</button>
+      </form>
+      <form class="tab-body" data-body="chesscom-user" hidden>
+        <input id="in-chesscom-user" placeholder="chess.com username" autocomplete="off">
+        <button type="submit" class="primary">Find games</button>
+      </form>
+      <form class="tab-body pgn" data-body="pgn" hidden>
+        <textarea id="in-pgn" rows="6" placeholder="Paste a PGN"></textarea>
+        <button type="submit" class="primary">Review</button>
+      </form>
+      <div class="depth-row">
+        <label for="sel-depth">Engine strength</label>
+        <select id="sel-depth">
+          <option value="12">Fast (depth 12)</option>
+          <option value="15" selected>Standard (depth 15)</option>
+          <option value="18">Deep (depth 18)</option>
+          <option value="21">Maximum (depth 21, slow)</option>
+        </select>
+      </div>
+      <ul class="game-list" id="game-list"></ul>
+      <p class="error" id="import-error" hidden></p>
+      <p class="hint">Stockfish 19 runs in your browser. Nothing is uploaded.</p>
+    </div>
+
+    <!-- Progress -->
+    <div class="card" id="progress-card" hidden>
+      <h2>Analysing…</h2>
+      <div class="progress"><div class="progress-fill" id="progress-fill"></div></div>
+      <p class="hint" id="progress-text"></p>
+      <button type="button" class="ghost" id="btn-cancel">Cancel</button>
+    </div>
+
+    <!-- Coach -->
+    <div class="card coach" id="coach-card" hidden>
+      <div class="coach-head">
+        <span class="coach-icon" id="coach-icon"></span>
+        <div class="coach-title" id="coach-title"></div>
+        <span class="coach-eval" id="coach-eval"></span>
+      </div>
+      <p class="coach-text" id="coach-text"></p>
+      <p class="coach-line" id="coach-line"></p>
+      <div class="coach-actions" id="coach-actions"></div>
+    </div>
+
+    <!-- Report -->
+    <div class="card" id="report-card" hidden>
+      <div class="report" id="report"></div>
+    </div>
+
+    <!-- Graph + moves -->
+    <div class="card" id="moves-card" hidden>
+      <svg id="graph" class="graph" viewBox="0 0 600 110" preserveAspectRatio="none" role="img" aria-label="Evaluation graph"></svg>
+      <div class="moves" id="moves"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  Uses lichess's open-source <a href="https://github.com/lichess-org/chessground">chessground</a>, lichess's <a href="https://github.com/lichess-org/chess-openings">opening names</a> and accuracy formula, and <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a>. GPL-3.0. Not affiliated with lichess.org or chess.com.
+</footer>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
