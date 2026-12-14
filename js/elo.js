@@ -1,6 +1,6 @@
-// "Game rating": the rating of the average lichess player who plays with this
-// accuracy. Calibrated by tools/calibrate.mjs on 45,160 rated lichess games from
-// June 2025 that have server analysis (blitz, rapid and classical, 90,320 player-games).
+// "Game rating": the rating of the average online player who plays with this
+// accuracy. Calibrated by tools/calibrate.mjs on 45,160 rated online games from
+// June 2025 that have engine analysis (blitz, rapid and classical, 90,320 player-games).
 // Each row: rating-bucket midpoint -> median ACPL of players in that bucket.
 const CURVE = [
   [650, 91.5], [750, 85.8], [850, 78.1], [950, 73.8], [1050, 68.0], [1150, 66.2],
@@ -11,7 +11,7 @@ const CURVE = [
 // Rating points per unit of ln(ACPL), from a log-linear fit of the table above.
 const SLOPE = 1826;
 const MIN = 100, MAX = 3200;
-// The in-browser lite engine reads ~10% more centipawn loss than lichess's server
+// The in-browser lite engine reads ~10% more centipawn loss than the deeper server
 // analysis on the same games (tools/depth-bias.mjs, 32 player-games at depth 15).
 const ENGINE_BIAS = 0.905;
 

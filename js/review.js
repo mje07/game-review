@@ -133,7 +133,7 @@ export function isSacrifice(fenBefore, uci, pvAfter, color) {
 }
 
 /**
- * Lichess "Divider" (simplified): middlegame begins when few pieces remain, the back
+ * Game phase divider (simplified): middlegame begins when few pieces remain, the back
  * ranks thin out or development is done; endgame when at most six major/minor pieces remain.
  */
 function phaseOf(fen, ply, state) {

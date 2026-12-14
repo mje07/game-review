@@ -1,4 +1,4 @@
-// Builds data/openings.json from lichess-org/chess-openings TSV files (CC0).
+// Builds data/openings.json from the open chess-openings TSV files (CC0).
 // Usage: node tools/build-openings.mjs <dir containing a.tsv..e.tsv>
 import fs from 'node:fs';
 import path from 'node:path';

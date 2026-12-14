@@ -1,4 +1,4 @@
-// Game import: PGN text, lichess game links, lichess and chess.com usernames.
+// Game import: PGN text, game links and usernames.
 import { Chess } from '../vendor/chess.js';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -36,29 +36,29 @@ export function gameFromPgn(pgn) {
   };
 }
 
-/** Extract a lichess game id from a URL or bare id. */
-export function lichessId(input) {
+/** Extract a game id from a game link or a bare id. */
+export function gameIdFromLink(input) {
   const s = input.trim();
   const m = s.match(/lichess\.org\/(?:embed\/(?:game\/)?)?([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:[/?#]|$)/) || s.match(/^([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?$/);
   return m ? m[1] : null;
 }
 
-export async function fetchLichessGame(id) {
+export async function fetchGameById(id) {
   const res = await fetch(`https://lichess.org/game/export/${id}?clocks=false&evals=false&literate=false`, { headers: { Accept: 'application/x-chess-pgn' } });
-  if (res.status === 404) throw new Error('That lichess game was not found.');
-  if (res.status === 429) throw new Error('Lichess is rate limiting requests; wait a minute and try again.');
-  if (!res.ok) throw new Error(`Lichess returned ${res.status}.`);
+  if (res.status === 404) throw new Error('That game was not found.');
+  if (res.status === 429) throw new Error('Too many requests right now; wait a minute and try again.');
+  if (!res.ok) throw new Error(`The game server returned an error (${res.status}).`);
   return res.text();
 }
 
-export async function fetchLichessUserGames(user, max = 20) {
+export async function fetchUserGamesA(user, max = 20) {
   const res = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?max=${max}&pgnInJson=true&clocks=false&evals=false&opening=true`, { headers: { Accept: 'application/x-ndjson' } });
-  if (res.status === 404) throw new Error('No lichess user by that name.');
-  if (res.status === 429) throw new Error('Lichess is rate limiting requests; wait a minute and try again.');
-  if (!res.ok) throw new Error(`Lichess returned ${res.status}.`);
+  if (res.status === 404) throw new Error('No player by that name.');
+  if (res.status === 429) throw new Error('Too many requests right now; wait a minute and try again.');
+  if (!res.ok) throw new Error(`The game server returned an error (${res.status}).`);
   const text = await res.text();
   return text.split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((g) => g.variant === 'standard' || g.variant === 'fromPosition').map((g) => ({
-    source: 'lichess',
+    source: 'a',
     id: g.id,
     pgn: g.pgn,
     white: g.players.white.user?.name || (g.players.white.aiLevel ? `Stockfish level ${g.players.white.aiLevel}` : 'Anonymous'),
@@ -72,11 +72,11 @@ export async function fetchLichessUserGames(user, max = 20) {
   }));
 }
 
-export async function fetchChessComGames(user, max = 20) {
+export async function fetchUserGamesB(user, max = 20) {
   const u = encodeURIComponent(user.toLowerCase());
   const res = await fetch(`https://api.chess.com/pub/player/${u}/games/archives`);
-  if (res.status === 404) throw new Error('No chess.com user by that name.');
-  if (!res.ok) throw new Error(`Chess.com returned ${res.status}.`);
+  if (res.status === 404) throw new Error('No player by that name.');
+  if (!res.ok) throw new Error(`The game server returned an error (${res.status}).`);
   const { archives } = await res.json();
   const games = [];
   for (const url of [...archives].reverse()) {
@@ -88,7 +88,7 @@ export async function fetchChessComGames(user, max = 20) {
   }
   const res2 = (g) => (g.white.result === 'win' ? '1-0' : g.black.result === 'win' ? '0-1' : '½-½');
   return games.slice(0, max).map((g) => ({
-    source: 'chess.com',
+    source: 'b',
     id: g.url,
     pgn: g.pgn,
     white: g.white.username,

@@ -1,6 +1,6 @@
 // Core review math shared by the browser app and the calibration script.
-// Accuracy follows lichess's open-source AccuracyPercent.scala so numbers line up
-// with what lichess itself shows.
+// Accuracy: per-move accuracy from the drop in win%, combined with a
+// volatility-weighted mean and a harmonic mean (open-source formula).
 
 export const CP_CEIL = 1000;
 
@@ -14,7 +14,7 @@ export function scoreToCp(s) {
   return Math.max(-CP_CEIL, Math.min(CP_CEIL, s.cp));
 }
 
-/** Winning chances in [-1, 1] (lichess formula). */
+/** Winning chances in [-1, 1] (logistic on centipawns). */
 export function winningChances(cp) {
   const c = Math.max(-CP_CEIL, Math.min(CP_CEIL, cp));
   return 2 / (1 + Math.exp(-0.00368208 * c)) - 1;
@@ -46,7 +46,7 @@ function stdDev(xs) {
 }
 
 /**
- * Game accuracy per color, lichess style.
+ * Game accuracy per color, volatility-weighted.
  * @param {number[]} whiteWins win% for white at every ply, index 0 = start position.
  * @returns {{white:number|null, black:number|null, perMove:number[]}} perMove[i] = accuracy of ply i+1
  */
@@ -79,7 +79,7 @@ export function gameAccuracy(whiteWins) {
   return { white: combine(acc.white), black: combine(acc.black), perMove };
 }
 
-/** Average centipawn loss per color (lichess style, scores clamped to ±1000). */
+/** Average centipawn loss per color (scores clamped to ±1000). */
 export function acpl(whiteScores) {
   const loss = { white: [], black: [] };
   for (let i = 0; i + 1 < whiteScores.length; i++) {

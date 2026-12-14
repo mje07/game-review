@@ -1,5 +1,5 @@
-// Calibrates the "game rating" model on real lichess games.
-// Usage: node tools/calibrate.mjs <lichess_db_*.pgn.zst (may be a truncated prefix)> [maxGames]
+// Calibrates the "game rating" model on real rated online games.
+// Usage: node tools/calibrate.mjs <database dump *.pgn.zst (may be a truncated prefix)> [maxGames]
 // Reads games that carry server-side [%eval] annotations, computes each player's
 // accuracy / ACPL with the same code the app uses, and prints the mean metrics per
 // rating bucket. The app inverts that curve: "you played like an average X-rated player".

@@ -1,6 +1,6 @@
-// Compares ACPL from lichess server evals with ACPL from the in-browser engine
+// Compares ACPL from server evals in a database dump with ACPL from the in-browser engine
 // on the same games, to correct the game-rating curve for engine/depth bias.
-// Usage: node tools/depth-bias.mjs <lichess_db.pgn.zst> <games> <depth>
+// Usage: node tools/depth-bias.mjs <database dump .pgn.zst> <games> <depth>
 import fs from 'node:fs'; import zlib from 'node:zlib'; import readline from 'node:readline';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);

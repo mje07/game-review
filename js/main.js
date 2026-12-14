@@ -3,7 +3,7 @@ import { Chess } from '../vendor/chess.js';
 import { Engine } from './engine.js';
 import { analyseGame, terminalOf } from './analyse.js';
 import { buildReview, CLASSES, CLASS_ORDER, formatScore, formatLine, uciLineToSan, toWhite, forColor } from './review.js';
-import { gameFromPgn, lichessId, fetchLichessGame, fetchLichessUserGames, fetchChessComGames, START_FEN } from './games.js';
+import { gameFromPgn, gameIdFromLink, fetchGameById, fetchUserGamesA, fetchUserGamesB, START_FEN } from './games.js';
 import { winPercent, expectedPoints } from './math.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +23,7 @@ const state = {
   variation: null, // { basePly, fens:[], sans:[], ucis:[], idx }
   retry: null,
   live: null, // { fen, lines }
-  source: null, // { type:'lichess', id } | { type:'pgn', pgn }
+  source: null, // { type:'id', id } | { type:'pgn', pgn }
 };
 
 let book;
@@ -45,20 +45,15 @@ const cg = Chessground($('board'), {
 new ResizeObserver(() => { document.body.dispatchEvent(new Event('chessground.resize')); if (state.review) renderGraph(); }).observe($('board-wrap'));
 
 // ---------------------------------------------------------------- import UI
-document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
-  document.querySelectorAll('.tab-body').forEach((b) => { b.hidden = b.dataset.body !== tab.dataset.tab; });
-  $('game-list').innerHTML = '';
-  setError(null);
-}));
+// (Tab switching lives in an inline script in index.html so it works before this module loads.)
 
 function setError(msg) { $('import-error').hidden = !msg; $('import-error').textContent = msg || ''; }
 
-document.querySelector('[data-body="lichess-game"]').addEventListener('submit', async (e) => {
+document.querySelector('[data-body="game"]').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const id = lichessId($('in-lichess-game').value);
-  if (!id) return setError("That doesn't look like a lichess game link or ID.");
-  loadLichess(id);
+  const id = gameIdFromLink($('in-game').value);
+  if (!id) return setError("That link isn't supported. Try pasting the game's PGN instead.");
+  loadById(id);
 });
 document.querySelector('[data-body="pgn"]').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -66,22 +61,20 @@ document.querySelector('[data-body="pgn"]').addEventListener('submit', (e) => {
   if (!pgn.trim()) return setError('Paste a PGN first.');
   startReview(pgn, { type: 'pgn', pgn });
 });
-for (const [body, input, fetcher] of [['lichess-user', 'in-lichess-user', fetchLichessUserGames], ['chesscom-user', 'in-chesscom-user', fetchChessComGames]]) {
-  document.querySelector(`[data-body="${body}"]`).addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = $(input).value.trim();
-    if (!name) return;
-    setError(null);
-    $('game-list').innerHTML = '<li class="gl-meta">Loading games…</li>';
-    try {
-      const games = await fetcher(name);
-      renderGameList(games, name);
-    } catch (err) {
-      $('game-list').innerHTML = '';
-      setError(err.message || 'Could not load games.');
-    }
-  });
-}
+document.querySelector('[data-body="user"]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('in-user').value.trim();
+  if (!name) return;
+  setError(null);
+  $('game-list').innerHTML = '<li class="gl-meta">Loading games…</li>';
+  // Look the name up on both supported sites and merge the results, newest first.
+  const results = await Promise.allSettled([fetchUserGamesA(name), fetchUserGamesB(name)]);
+  const games = results.filter((r) => r.status === 'fulfilled').flatMap((r) => r.value).sort((a, b) => b.date - a.date).slice(0, 30);
+  if (games.length) return renderGameList(games, name);
+  $('game-list').innerHTML = '';
+  const failure = results.find((r) => r.status === 'rejected' && !/No player/.test(r.reason?.message));
+  setError(failure ? failure.reason.message : 'No games found for that username.');
+});
 
 function renderGameList(games, user) {
   const list = $('game-list');
@@ -95,16 +88,16 @@ function renderGameList(games, user) {
     li.innerHTML = `<span class="gl-players">${esc(g.white)} (${esc(g.whiteRating ?? '?')}) – ${esc(g.black)} (${esc(g.blackRating ?? '?')})</span>
       <span class="gl-result" style="color:${won ? '#81b64c' : lost ? '#ff7769' : 'inherit'}">${esc(g.result)}</span>
       <span class="gl-meta">${esc(g.speed || '')} · ${g.date.toLocaleDateString()}${g.opening ? ' · ' + esc(g.opening) : ''}</span>`;
-    li.addEventListener('click', () => startReview(g.pgn, g.source === 'lichess' ? { type: 'lichess', id: g.id } : { type: 'pgn', pgn: g.pgn }, meWhite ? 'white' : 'black'));
+    li.addEventListener('click', () => startReview(g.pgn, g.source === 'a' ? { type: 'id', id: g.id } : { type: 'pgn', pgn: g.pgn }, meWhite ? 'white' : 'black'));
     list.appendChild(li);
   }
 }
 
-async function loadLichess(id) {
+async function loadById(id) {
   setError(null);
   try {
-    const pgn = await fetchLichessGame(id);
-    startReview(pgn, { type: 'lichess', id });
+    const pgn = await fetchGameById(id);
+    startReview(pgn, { type: 'id', id });
   } catch (err) { setError(err.message || 'Could not load that game.'); }
 }
 
@@ -142,7 +135,7 @@ async function startReview(pgn, source, orientation = 'white') {
   abort = new AbortController();
   const depth = +$('sel-depth').value;
   Object.assign(state, { game, evals: null, review: null, ply: 0, mode: 'analysing', variation: null, retry: null, source, orientation });
-  if (source.type === 'lichess') history.replaceState(null, '', `?lichess=${source.id}`);
+  if (source.type === 'id') history.replaceState(null, '', `?game=${source.id}`);
   else {
     const short = source.pgn.replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim();
     history.replaceState(null, '', short.length < 2500 ? `?pgn=${encodeURIComponent(short)}` : location.pathname);
@@ -596,7 +589,7 @@ function renderReport() {
   const W = review.sides.white, B = review.sides.black;
   const gr = (side, player) => {
     if (!side.gameRating) return '<span class="gr">—</span>';
-    const tip = `Your moves averaged ${side.acpl.toFixed(0)} centipawns lost, which matches an average lichess player rated about ${side.gameRating.performance}.` + (player.rating ? ` Blended with the ${player.rating} rating because a single game is a small sample.` : '');
+    const tip = `Your moves averaged ${side.acpl.toFixed(0)} centipawns lost, which matches an average online player rated about ${side.gameRating.performance}.` + (player.rating ? ` Blended with the ${player.rating} rating because a single game is a small sample.` : '');
     return `<span class="gr" title="${esc(tip)}">${side.gameRating.rating}</span>`;
   };
   const rows = CLASS_ORDER.map((c) => `<tr class="${W.counts[c] + B.counts[c] === 0 ? 'zero' : ''}"><td class="lbl">${icon(c)} ${CLASSES[c].label}</td><td class="count" style="color:${CLASSES[c].color}">${W.counts[c]}</td><td class="count" style="color:${CLASSES[c].color}">${B.counts[c]}</td></tr>`).join('');
@@ -622,13 +615,13 @@ function renderReport() {
       <button type="button" class="ghost" id="btn-share">Copy link</button>
     </div>
     <details><summary>How are these numbers worked out?</summary>
-      <p>Accuracy uses lichess's own formula, so it matches the number lichess shows. Moves are classified by how much they change your expected score, using chess.com's published thresholds: Excellent up to 2%, Good to 5%, Inaccuracy to 10%, Mistake to 20%, Blunder above that. Brilliant means a sound sacrifice the engine approves of; Great means the only good move; Miss means failing to punish the opponent's mistake.</p>
-      <p>Game rating is the lichess rating whose players average the same centipawn loss. The curve was fitted on 45,160 rated lichess games (90,320 player-games) with server analysis. Over a few dozen moves this number is noisy, so it is blended toward the player's real rating when one is known.</p>
+      <p>Accuracy is based on how much each move lowers your winning chances, weighted toward the critical moments. Moves are classified by how much they change your expected score, using chess.com's published thresholds: Excellent up to 2%, Good to 5%, Inaccuracy to 10%, Mistake to 20%, Blunder above that. Brilliant means a sound sacrifice the engine approves of; Great means the only good move; Miss means failing to punish the opponent's mistake.</p>
+      <p>Game rating is the rating whose players, on average, lose the same number of centipawns per move. The curve was fitted on 45,160 rated online games (90,320 player-games) with engine analysis. Over a few dozen moves this number is noisy, so it is blended toward the player's real rating when one is known.</p>
     </details>`;
   $('btn-start').addEventListener('click', () => goTo(1));
   $('btn-share').addEventListener('click', async () => {
     let url = location.origin + location.pathname;
-    if (state.source?.type === 'lichess') url += `?lichess=${state.source.id}`;
+    if (state.source?.type === 'id') url += `?game=${state.source.id}`;
     else url += `?pgn=${encodeURIComponent(state.source.pgn.replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim())}`;
     try { await navigator.clipboard.writeText(url); $('btn-share').textContent = 'Copied!'; } catch { prompt('Copy this link', url); }
     setTimeout(() => { const b = $('btn-share'); if (b) b.textContent = 'Copy link'; }, 1500);
@@ -715,11 +708,13 @@ function updateGraphCursor() {
 renderPlayers();
 render();
 const params = new URLSearchParams(location.search);
-if (params.get('lichess')) {
-  const id = lichessId(params.get('lichess'));
-  if (id) { $('in-lichess-game').value = `https://lichess.org/${id}`; loadLichess(id); }
+if (params.get('game')) {
+  const id = gameIdFromLink(params.get('game'));
+  if (id) { $('in-game').value = id; loadById(id); }
 } else if (params.get('pgn')) {
   $('in-pgn').value = params.get('pgn');
   document.querySelector('[data-tab="pgn"]').click();
   startReview(params.get('pgn'), { type: 'pgn', pgn: params.get('pgn') });
 }
+window.__appReady = true;
+if (/could not start/.test($('import-error').textContent)) setError(null);

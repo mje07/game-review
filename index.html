@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Game Review for lichess</title>
-<meta name="description" content="Free game review for lichess games: move classifications, accuracy, estimated game rating, phase ratings, coach explanations and retry mode. Runs Stockfish in your browser.">
+<title>Game Review</title>
+<meta name="description" content="Free chess game review: move classifications, accuracy, estimated game rating, phase ratings, coach explanations and retry mode. Runs Stockfish in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2381b64c'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'%3E%E2%98%85%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="vendor/chessground/chessground.base.css">
 <link rel="stylesheet" href="vendor/chessground/chessground.brown.css">
@@ -13,7 +13,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./"><span class="brand-mark">★</span> Game Review <span class="brand-sub">for lichess</span></a>
+  <a class="brand" href="./"><span class="brand-mark">★</span> Game Review</a>
   <nav>
     <button id="btn-new" class="ghost" type="button">New review</button>
     <a href="https://github.com/mje07/lichess-game-review" class="ghost">Source</a>
@@ -47,21 +47,16 @@
     <div class="card" id="import-card">
       <h2>Review a game</h2>
       <div class="tabs" role="tablist">
-        <button type="button" role="tab" class="tab active" data-tab="lichess-game">Lichess game</button>
-        <button type="button" role="tab" class="tab" data-tab="lichess-user">Lichess user</button>
-        <button type="button" role="tab" class="tab" data-tab="chesscom-user">Chess.com user</button>
+        <button type="button" role="tab" class="tab active" data-tab="game">Game link</button>
+        <button type="button" role="tab" class="tab" data-tab="user">Username</button>
         <button type="button" role="tab" class="tab" data-tab="pgn">PGN</button>
       </div>
-      <form class="tab-body" data-body="lichess-game">
-        <input id="in-lichess-game" placeholder="https://lichess.org/abcdEFGH or game ID" autocomplete="off">
+      <form class="tab-body" data-body="game">
+        <input id="in-game" placeholder="Game link or ID" autocomplete="off">
         <button type="submit" class="primary">Review</button>
       </form>
-      <form class="tab-body" data-body="lichess-user" hidden>
-        <input id="in-lichess-user" placeholder="lichess username" autocomplete="off">
-        <button type="submit" class="primary">Find games</button>
-      </form>
-      <form class="tab-body" data-body="chesscom-user" hidden>
-        <input id="in-chesscom-user" placeholder="chess.com username" autocomplete="off">
+      <form class="tab-body" data-body="user" hidden>
+        <input id="in-user" placeholder="Username" autocomplete="off">
         <button type="submit" class="primary">Find games</button>
       </form>
       <form class="tab-body pgn" data-body="pgn" hidden>
@@ -116,9 +111,27 @@
 </main>
 
 <footer class="foot">
-  Uses lichess's open-source <a href="https://github.com/lichess-org/chessground">chessground</a>, lichess's <a href="https://github.com/lichess-org/chess-openings">opening names</a> and accuracy formula, and <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a>. GPL-3.0. Not affiliated with lichess.org or chess.com.
+  Powered by <a href="https://github.com/nmrugg/stockfish.js">Stockfish</a>, running in your browser. Open source under GPL-3.0.
 </footer>
 
-<script type="module" src="js/main.js"></script>
+<script>
+  // Tab switching works straight away, before (and even without) the main app loading.
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t === tab); });
+      document.querySelectorAll('.tab-body').forEach(function (b) { b.hidden = b.getAttribute('data-body') !== tab.getAttribute('data-tab'); });
+      document.getElementById('game-list').innerHTML = '';
+      document.getElementById('import-error').hidden = true;
+    });
+  });
+  function appFailed(why) {
+    var el = document.getElementById('import-error');
+    el.textContent = 'The review app could not start in this browser' + (why ? ' (' + why + ')' : '') + '. Try an up-to-date Chrome, Edge, Firefox or Safari.';
+    el.hidden = false;
+  }
+  window.addEventListener('error', function (e) { if (!window.__appReady) appFailed(e.message); });
+  setTimeout(function () { if (!window.__appReady) appFailed('timed out loading'); }, 15000);
+</script>
+<script type="module" src="js/main.js" onerror="appFailed('a script failed to download')"></script>
 </body>
 </html>
