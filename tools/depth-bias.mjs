@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 globalThis.Worker = class { constructor() { this.sf = require('stockfish')('lite-single', (l) => this.onmessage?.({ data: l })); } postMessage(c) { setTimeout(() => this.sf.processCommand(c)); } };
 const { Engine } = await import('../js/engine.js');
 const { gameFromPgn } = await import('../js/games.js');
-const { analyseGame } = await import('../js/analyse.js');
+const { analyseGame } = await import('../js/positions.js');
 const { buildReview } = await import('../js/review.js');
 const { acpl } = await import('../js/math.js');
 const raw = JSON.parse(fs.readFileSync('data/openings.json', 'utf8'));

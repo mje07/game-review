@@ -1,5 +1,6 @@
 // Runs the engine over every position of a game.
-import { Chess } from '../vendor/chess.js?v=da0864b4e6';
+// (Not named analyse.js: EasyPrivacy blocks any file with that name as a tracker.)
+import { Chess } from '../vendor/chess.js?v=8cd21275c6';
 
 export function terminalOf(fen) {
   const c = new Chess(fen);

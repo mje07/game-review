@@ -1,20 +1,34 @@
-import { Chessground } from '../vendor/chessground/chessground.js?v=da0864b4e6';
-import { Chess } from '../vendor/chess.js?v=da0864b4e6';
-import { Engine } from './engine.js?v=da0864b4e6';
-import { analyseGame, terminalOf } from './analyse.js?v=da0864b4e6';
-import { buildReview, CLASSES, CLASS_ORDER, formatScore, formatLine, uciLineToSan, toWhite, forColor } from './review.js?v=da0864b4e6';
-import { gameFromPgn, gameIdFromLink, fetchGameById, fetchUserGamesA, fetchUserGamesB, START_FEN } from './games.js?v=da0864b4e6';
-import { winPercent, expectedPoints } from './math.js?v=da0864b4e6';
+import { Chessground } from '../vendor/chessground/chessground.js?v=8cd21275c6';
+import { Chess } from '../vendor/chess.js?v=8cd21275c6';
+import { Engine } from './engine.js?v=8cd21275c6';
+import { analyseGame, terminalOf } from './positions.js?v=8cd21275c6';
+import { buildReview, CLASSES, CLASS_ORDER, formatScore, formatLine, uciLineToSan, toWhite, forColor } from './review.js?v=8cd21275c6';
+import { gameFromPgn, gameIdFromLink, fetchGameById, fetchUserGamesA, fetchUserGamesB, START_FEN } from './games.js?v=8cd21275c6';
+import { winPercent, expectedPoints } from './math.js?v=8cd21275c6';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RETRYABLE = ['inaccuracy', 'mistake', 'blunder', 'miss'];
-const BOOK_SVG = '<svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M3 5.2C3 4.5 3.6 4 4.3 4H10c.6 0 1 .4 1 1v15c-.4-.6-1.1-1-1.9-1H3V5.2zm18 0V19h-6.1c-.8 0-1.5.4-1.9 1V5c0-.6.4-1 1-1h5.7c.7 0 1.3.5 1.3 1.2z"/></svg>';
-
-const icon = (cls) => {
-  const c = CLASSES[cls];
-  return `<span class="cls-icon" style="background:${c.color}" title="${c.label}">${cls === 'book' ? BOOK_SVG : c.symbol}</span>`;
+// Classification icons are SVG so they look the same in every browser and font.
+const STROKE = 'stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"';
+const txt = (t, size) => `<text x="12" y="12.5" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${size}" fill="#fff" letter-spacing="-0.6">${t}</text>`;
+const GLYPHS = {
+  brilliant: txt('!!', 12.5),
+  great: txt('!', 15),
+  best: '<polygon fill="#fff" points="12.00,5.20 13.82,9.89 18.85,10.18 14.95,13.36 16.23,18.22 12.00,15.50 7.77,18.22 9.05,13.36 5.15,10.18 10.18,9.89"/>',
+  excellent: `<path d="M7.2 12.4l3.2 3.2 6.4-6.6" ${STROKE}/>`,
+  good: `<path d="M7.2 12.4l3.2 3.2 6.4-6.6" ${STROKE}/>`,
+  book: '<path fill="#fff" d="M5.8 7.6c0-.6.5-1 1-1h3.9c.6 0 1 .4 1 1v10c-.3-.4-.8-.7-1.3-.7H5.8zm12.4 0v9.3h-3.6c-.5 0-1 .3-1.3.7v-10c0-.6.4-1 1-1h3.9c.5 0 1 .4 1 1z"/>',
+  forced: `<path d="M6.8 12h9.6M13 8.4l3.6 3.6-3.6 3.6" ${STROKE}/>`,
+  inaccuracy: txt('?!', 12),
+  mistake: txt('?', 15),
+  miss: `<path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" ${STROKE}/>`,
+  blunder: txt('??', 12),
+  review: '<polygon fill="#fff" points="12.00,5.20 13.82,9.89 18.85,10.18 14.95,13.36 16.23,18.22 12.00,15.50 7.77,18.22 9.05,13.36 5.15,10.18 10.18,9.89"/>',
+  explore: `<circle cx="10.8" cy="10.8" r="4.2" ${STROKE}/><path d="M14 14l3.6 3.6" ${STROKE}/>`,
 };
+const svgIcon = (glyph, color, title) => `<span class="cls-icon" title="${title}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="${color}"/>${glyph}</svg></span>`;
+const icon = (cls) => svgIcon(GLYPHS[cls], CLASSES[cls].color, CLASSES[cls].label);
 const moveNo = (m) => `${Math.ceil(m.ply / 2)}${m.color === 'w' ? '.' : '...'}`;
 
 const state = {
@@ -27,7 +41,7 @@ const state = {
 };
 
 let book;
-const bookReady = fetch('data/openings.json?v=da0864b4e6').then((r) => r.json()).then((j) => { book = { names: j.names, book: new Set(j.book) }; });
+const bookReady = fetch('data/openings.json?v=8cd21275c6').then((r) => r.json()).then((j) => { book = { names: j.names, book: new Set(j.book) }; });
 
 let engine, liveEngine;
 const getEngine = () => (engine ??= new Engine());
@@ -287,13 +301,15 @@ function renderEvalBar() {
   if (!s) { $('evalbar-white').style.height = '50%'; val.textContent = ''; return; }
   const w = winPercent(s);
   $('evalbar-white').style.height = `${w}%`;
-  let text = s.terminal ? s.terminal : s.mate !== undefined ? `M${Math.abs(Math.round(s.mate))}` : (Math.abs(s.cp) / 100).toFixed(1);
-  if (s.terminal === '½-½') text = '½';
+  let text;
+  if (s.terminal) text = s.terminal === '½-½' ? '½' : s.terminal;
+  else if (s.mate !== undefined) text = `M${Math.abs(Math.round(s.mate))}`;
+  else { const v = Math.abs(s.cp) / 100; text = v >= 9.95 ? String(Math.round(v)) : v.toFixed(1); }
   val.textContent = text;
+  // The number sits at the leading side's end of the bar, in a colour that contrasts with that side's fill.
   const whiteAhead = w >= 50;
-  // Put the number on the side that is ahead, at the end of the bar near that player.
   const whiteAtBottom = state.orientation === 'white';
-  val.className = `evalbar-val ${whiteAhead === whiteAtBottom ? 'bottom' : 'top'}`;
+  val.className = `evalbar-val ${whiteAhead === whiteAtBottom ? 'at-bottom' : 'at-top'} ${whiteAhead ? 'on-white' : 'on-black'}`;
 }
 
 function renderPlayers() {
@@ -367,7 +383,7 @@ function renderCoach() {
 
   if (state.variation && state.variation.idx > 0) {
     const v = state.variation;
-    iconEl.innerHTML = '<span class="cls-icon" style="background:#3692e7">⌕</span>';
+    iconEl.innerHTML = svgIcon(GLYPHS.explore, '#3692e7', 'Exploring');
     title.textContent = 'Exploring';
     const fen = currentFen();
     const startFen = v.basePly === 0 ? state.game.startFen : state.game.moves[v.basePly - 1].fenAfter;
@@ -381,7 +397,7 @@ function renderCoach() {
 
   const r = state.review;
   if (state.ply === 0) {
-    iconEl.innerHTML = '<span class="cls-icon" style="background:#81b64c">★</span>';
+    iconEl.innerHTML = svgIcon(GLYPHS.review, '#81b64c', 'Game review');
     title.textContent = 'Game review';
     text.textContent = summaryText();
     actions.append(actionButton('Start review ▶', () => goTo(1), true));

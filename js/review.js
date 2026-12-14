@@ -1,8 +1,8 @@
 // Turns engine output into a chess.com-style game review:
 // move classifications, accuracy, game rating, phases, key moments and coach text.
-import { Chess } from '../vendor/chess.js?v=da0864b4e6';
-import { expectedPoints, winPercent, gameAccuracy, acpl } from './math.js?v=da0864b4e6';
-import { gameRating } from './elo.js?v=da0864b4e6';
+import { Chess } from '../vendor/chess.js?v=8cd21275c6';
+import { expectedPoints, winPercent, gameAccuracy, acpl } from './math.js?v=8cd21275c6';
+import { gameRating } from './elo.js?v=8cd21275c6';
 
 export const CLASSES = {
   brilliant: { label: 'Brilliant', symbol: '!!', color: '#26c2a3' },
