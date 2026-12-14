@@ -48,7 +48,7 @@ export class Engine {
    * Analyse a FEN. Resolves to { lines: [{ score:{cp|mate} (side to move POV), pv:[uci], depth }], bestmove }.
    * Calls are serialised. onInfo(lines) streams partial results.
    */
-  analyse(fen, { depth = 16, multiPv = 2, movetime, onInfo } = {}) {
+  analyse(fen, { depth = 16, multiPv = 2, movetime, onInfo, startFen, moves } = {}) {
     const run = async () => {
       await this.ready;
       if (multiPv !== this.multiPv) {
@@ -67,7 +67,8 @@ export class Engine {
       };
       this.listeners.add(handler);
       const done = this.#waitFor((l) => l.startsWith('bestmove'));
-      this.#send(`position fen ${fen}`);
+      // With the game history the engine knows about repetitions and the 50-move rule.
+      this.#send(moves?.length ? `position fen ${startFen} moves ${moves.join(' ')}` : `position fen ${fen}`);
       this.#send(movetime ? `go movetime ${movetime}` : `go depth ${depth}`);
       const best = await Promise.race([done, this.crashed]);
       this.listeners.delete(handler);

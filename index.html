@@ -6,10 +6,10 @@
 <title>Game Review</title>
 <meta name="description" content="Free chess game review: move classifications, accuracy, estimated game rating, phase ratings, coach explanations and retry mode. Runs Stockfish in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2381b64c'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'%3E%E2%98%85%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="vendor/chessground/chessground.base.css?v=8cd21275c6">
-<link rel="stylesheet" href="vendor/chessground/chessground.brown.css?v=8cd21275c6">
-<link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css?v=8cd21275c6">
-<link rel="stylesheet" href="css/app.css?v=8cd21275c6">
+<link rel="stylesheet" href="vendor/chessground/chessground.base.css?v=139e6507ff">
+<link rel="stylesheet" href="vendor/chessground/chessground.brown.css?v=139e6507ff">
+<link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css?v=139e6507ff">
+<link rel="stylesheet" href="css/app.css?v=139e6507ff">
 </head>
 <body>
 <header class="top">
@@ -74,7 +74,7 @@
       </div>
       <ul class="game-list" id="game-list"></ul>
       <p class="error" id="import-error" hidden></p>
-      <p class="hint">Stockfish 19 runs in your browser. Nothing is uploaded.</p>
+      <p class="hint">Stockfish 19 runs in your browser. Nothing is uploaded. You can also drop a .pgn file anywhere on the page.</p>
     </div>
 
     <!-- Progress -->
@@ -82,6 +82,13 @@
       <h2>Analysing…</h2>
       <div class="progress"><div class="progress-fill" id="progress-fill"></div></div>
       <p class="hint" id="progress-text"></p>
+      <div class="side-pick" id="side-pick" hidden>
+        <p>Which side did you play? The review will only cover your moves.</p>
+        <div class="side-buttons">
+          <button type="button" class="ghost" data-side="w"><span class="dot w"></span><span class="side-name" id="side-name-w">White</span></button>
+          <button type="button" class="ghost" data-side="b"><span class="dot b"></span><span class="side-name" id="side-name-b">Black</span></button>
+        </div>
+      </div>
       <button type="button" class="ghost" id="btn-cancel">Cancel</button>
     </div>
 
@@ -104,6 +111,7 @@
 
     <!-- Graph + moves -->
     <div class="card" id="moves-card" hidden>
+      <p class="moves-opening" id="moves-opening"></p>
       <svg id="graph" class="graph" viewBox="0 0 600 110" preserveAspectRatio="none" role="img" aria-label="Evaluation graph"></svg>
       <div class="moves" id="moves"></div>
     </div>
@@ -132,6 +140,6 @@
   window.addEventListener('error', function (e) { if (!window.__appReady) appFailed(e.message); });
   setTimeout(function () { if (!window.__appReady) appFailed('timed out loading'); }, 15000);
 </script>
-<script type="module" src="js/main.js?v=8cd21275c6" onerror="appFailed('a script failed to download')"></script>
+<script type="module" src="js/main.js?v=139e6507ff" onerror="appFailed('a script failed to download')"></script>
 </body>
 </html>

@@ -1,11 +1,22 @@
 // Game import: PGN text, game links and usernames.
-import { Chess } from '../vendor/chess.js?v=8cd21275c6';
+import { Chess } from '../vendor/chess.js?v=139e6507ff';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+/** Only the first game of a multi-game PGN file. */
+function firstGame(pgn) {
+  const text = pgn.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '').trim();
+  const parts = text.split(/\n\s*\n(?=\[Event )/);
+  return parts[0].trim();
+}
+
+/** Seconds from a [%clk h:mm:ss(.f)] comment. */
+const clockSeconds = (t) => t.split(':').reduce((acc, x) => acc * 60 + parseFloat(x), 0);
+
 export function gameFromPgn(pgn) {
   const chess = new Chess();
-  chess.loadPgn(pgn.trim());
+  const text = firstGame(pgn);
+  chess.loadPgn(text);
   const headers = chess.getHeaders ? chess.getHeaders() : chess.header();
   const variant = headers.Variant;
   if (variant && !/^(standard|from position)$/i.test(variant)) throw new Error(`${variant} games can't be reviewed; only standard chess is supported.`);
@@ -24,13 +35,26 @@ export function gameFromPgn(pgn) {
     fenAfter: m.after,
     legalCount: new Chess(m.before).moves().length,
   }));
-  const player = (name, elo, title) => ({ name: name || '?', rating: parseInt(elo, 10) || null, title: title || null });
+  // Clock times, when every move has one (both big sites export them).
+  const clocks = [...text.replace(/^\[.*\]$/gm, '').matchAll(/\[%clk\s+([\d:.]+)\]/g)].map((m) => clockSeconds(m[1]));
+  const [base, inc] = (headers.TimeControl || '').split('+').map(Number);
+  if (clocks.length === moves.length && base > 0) {
+    const last = { w: base, b: base };
+    moves.forEach((m, i) => {
+      m.clock = clocks[i];
+      m.spent = Math.max(0, last[m.color] - clocks[i] + (inc || 0));
+      last[m.color] = clocks[i];
+    });
+  }
+  const clean = (n, fallback) => (!n || n === '?' ? fallback : n);
+  const player = (name, elo, title, fallback) => ({ name: clean(name, fallback), rating: parseInt(elo, 10) || null, title: title || null });
   return {
     startFen,
     moves,
     headers,
-    white: player(headers.White, headers.WhiteElo, headers.WhiteTitle),
-    black: player(headers.Black, headers.BlackElo, headers.BlackTitle),
+    white: player(headers.White, headers.WhiteElo, headers.WhiteTitle, 'White'),
+    black: player(headers.Black, headers.BlackElo, headers.BlackTitle, 'Black'),
+    termination: headers.Termination || '',
     result: headers.Result || '*',
     site: headers.Site || '',
   };
@@ -44,7 +68,7 @@ export function gameIdFromLink(input) {
 }
 
 export async function fetchGameById(id) {
-  const res = await fetch(`https://lichess.org/game/export/${id}?clocks=false&evals=false&literate=false`, { headers: { Accept: 'application/x-chess-pgn' } });
+  const res = await fetch(`https://lichess.org/game/export/${id}?clocks=true&evals=false&literate=false`, { headers: { Accept: 'application/x-chess-pgn' } });
   if (res.status === 404) throw new Error('That game was not found.');
   if (res.status === 429) throw new Error('Too many requests right now; wait a minute and try again.');
   if (!res.ok) throw new Error(`The game server returned an error (${res.status}).`);
@@ -52,7 +76,7 @@ export async function fetchGameById(id) {
 }
 
 export async function fetchUserGamesA(user, max = 20) {
-  const res = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?max=${max}&pgnInJson=true&clocks=false&evals=false&opening=true`, { headers: { Accept: 'application/x-ndjson' } });
+  const res = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?max=${max}&pgnInJson=true&clocks=true&evals=false&opening=true`, { headers: { Accept: 'application/x-ndjson' } });
   if (res.status === 404) throw new Error('No player by that name.');
   if (res.status === 429) throw new Error('Too many requests right now; wait a minute and try again.');
   if (!res.ok) throw new Error(`The game server returned an error (${res.status}).`);

@@ -1,8 +1,8 @@
 // Turns engine output into a chess.com-style game review:
 // move classifications, accuracy, game rating, phases, key moments and coach text.
-import { Chess } from '../vendor/chess.js?v=8cd21275c6';
-import { expectedPoints, winPercent, gameAccuracy, acpl } from './math.js?v=8cd21275c6';
-import { gameRating } from './elo.js?v=8cd21275c6';
+import { Chess } from '../vendor/chess.js?v=139e6507ff';
+import { expectedPoints, winPercent, gameAccuracy, acpl } from './math.js?v=139e6507ff';
+import { gameRating } from './elo.js?v=139e6507ff';
 
 export const CLASSES = {
   brilliant: { label: 'Brilliant', symbol: '!!', color: '#26c2a3' },
@@ -104,32 +104,99 @@ function see(chess, square) {
   return Math.max(0, v);
 }
 
-/** Did the mover give up material for (engine-approved) compensation? */
+/**
+ * Did the mover give up material for (engine-approved) compensation?
+ * Returns the type of the piece given up ('n', 'q', ...) or null.
+ */
 export function isSacrifice(fenBefore, uci, pvAfter, color) {
   // 1. The moved piece can be taken and the exchange loses material (static exchange).
   const c = new Chess(fenBefore);
   const sign = color === 'w' ? 1 : -1;
   const d0 = material(c) * sign;
   let mv;
-  try { mv = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch { return false; }
+  try { mv = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch { return null; }
   const dMove = material(c) * sign - d0;
   for (const cap of c.moves({ verbose: true }).filter((m) => m.to === mv.to && m.captured)) {
     if (VALUE[cap.captured] < 3) continue;
     c.move(cap);
     const oppGain = VALUE[cap.captured] - see(c, mv.to);
     c.undo();
-    if (dMove - oppGain <= -1) return true; // e.g. a piece for two pawns
+    if (dMove - oppGain <= -1) return cap.captured; // e.g. a piece for two pawns
   }
   // 2. The engine's main line has the opponent winning material that stays won for a while.
-  const { deltas } = pvMaterial(fenBefore, [uci, ...pvAfter], color, 7);
+  const line = [uci, ...pvAfter];
+  const { deltas } = pvMaterial(fenBefore, line, color, 7);
   // deltas[0] after our move, [1] after their reply, [2] after ours, ...
   for (const k of [1, 3]) {
     if (deltas.length <= k) break;
     const after = deltas[k];
     const next = deltas.length > k + 1 ? deltas[k + 1] : after;
-    if (after <= -2 && next <= -1) return true;
+    if (after <= -2 && next <= -1) {
+      const { lost } = materialTrade(fenBefore, line.slice(0, k + 1), color);
+      return lost.sort((a, b) => VALUE[b] - VALUE[a])[0] || 'n';
+    }
   }
-  return false;
+  return null;
+}
+
+/**
+ * Play a line from `fen` and list which pieces `color` lost and won along it.
+ * `net` is the material change for `color` at the end of the line.
+ */
+function materialTrade(fen, line, color) {
+  const c = new Chess(fen);
+  const lost = [], won = [];
+  for (const u of line) {
+    let m;
+    try { m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
+    if (m.captured) (m.color === color ? won : lost).push(m.captured);
+    if (m.promotion) (m.color === color ? won : lost).push(m.promotion), (m.color === color ? lost : won).push('p');
+  }
+  const sum = (xs) => xs.reduce((s, t) => s + VALUE[t], 0);
+  return { lost, won, net: sum(won) - sum(lost) };
+}
+
+/**
+ * Settle a line at a quiet point: stop after one of `color`'s own moves (so a capture
+ * that is about to be recaptured doesn't count) and look at most `max` plies ahead.
+ * `startsWithUs` says whether line[0] is played by `color`.
+ */
+function settle(fen, line, color, startsWithUs, max = 5) {
+  let k = Math.min(line.length, max);
+  // keep the cut right after our move when possible
+  while (k > 1 && ((k - 1) % 2 === 0) !== startsWithUs) k--;
+  return materialTrade(fen, line.slice(0, k), color);
+}
+
+const ARTICLE_PIECE = { p: 'a pawn', n: 'a knight', b: 'a bishop', r: 'a rook', q: 'the queen', k: 'the king' };
+const YOUR_PIECE = { p: 'a pawn', n: 'your knight', b: 'your bishop', r: 'a rook', q: 'your queen', k: 'your king' };
+
+/** "a knight for a pawn", "the exchange", "two pawns", "your queen" ... ('' if nothing is lost overall). */
+function describeTrade(lost, won, own = true) {
+  const sum = (xs) => xs.reduce((s, t) => s + VALUE[t], 0);
+  const big = (xs) => [...xs].sort((a, b) => VALUE[b] - VALUE[a]);
+  const L = big(lost), W = big(won);
+  // Drop pieces that cancel out (a knight for a bishop and so on).
+  for (let i = 0; i < L.length; i++) {
+    const j = W.findIndex((t) => VALUE[t] === VALUE[L[i]]);
+    if (j >= 0) { W.splice(j, 1); L.splice(i, 1); i--; }
+  }
+  const net = sum(L) - sum(W);
+  if (net <= 0) return '';
+  const pawns = (n) => (n === 1 ? 'a pawn' : n === 2 ? 'two pawns' : `${n} pawns`);
+  const one = (t, mine) => (t === 'p' ? 'a pawn' : (mine ? YOUR_PIECE : ARTICLE_PIECE)[t]);
+  if (!W.length) {
+    if (L.every((t) => t === 'p')) return pawns(L.length);
+    if (L.length === 1) return one(L[0], own);
+    if (L.filter((t) => t !== 'p').length === 1) return `${one(L[0], own)} and ${pawns(L.length - 1)}`;
+  }
+  if (L.length === 1 && W.length === 1) {
+    if (L[0] === 'r' && VALUE[W[0]] === 3) return 'the exchange';
+    return `${one(L[0], own)} for ${one(W[0], false)}`;
+  }
+  if (L.length === 1 && W.every((t) => t === 'p')) return `${one(L[0], own)} for ${pawns(W.length)}`;
+  // Anything more tangled: describe the net amount.
+  return net >= 9 ? "a queen's worth of material" : net >= 5 ? "a rook's worth of material" : net >= 3 ? "a piece's worth of material" : pawns(net);
 }
 
 /**
@@ -203,38 +270,59 @@ export function buildReview(game, evals, book) {
     else if (loss <= 0.20) cls = 'mistake';
     else cls = 'blunder';
 
-    // Walking into a forced mate from a non-lost position is always a blunder.
-    if (!isBest && afterScore.mate !== undefined && afterScore.mate < 0 && !afterScore.terminal && !(bestScore.mate < 0) && epBest > 0.1 && ['best', 'excellent', 'good', 'inaccuracy', 'mistake'].includes(cls)) cls = 'blunder';
+    // Allowing a forced mate that wasn't there before is always serious.
+    const allowsMate = !isBest && afterScore.mate !== undefined && afterScore.mate < 0 && !afterScore.terminal && !(bestScore.mate < 0);
+    if (allowsMate) {
+      const floor = epBest > 0.1 ? 'blunder' : Math.abs(afterScore.mate) <= 3 ? 'mistake' : 'inaccuracy';
+      if (CLASS_ORDER.indexOf(cls) < CLASS_ORDER.indexOf(floor) || ['book', 'forced'].includes(cls)) cls = floor;
+    }
 
-    // Miss: the opponent just erred and this move fails to cash in.
+    // Miss: the opponent just erred and this move (a real mistake, not a slip) fails to cash in.
     const prev = moves[i - 1];
-    if (['mistake', 'blunder', 'inaccuracy'].includes(cls) && prev && ['mistake', 'blunder'].includes(prev.cls)) {
+    if (['mistake', 'blunder'].includes(cls) && !allowsMate && prev && ['mistake', 'blunder'].includes(prev.cls)) {
       const epBeforeTheirError = expectedPoints(forColor(scores[i - 1], color));
       if (epAfter >= epBeforeTheirError - 0.05) cls = 'miss';
     }
-    // Missing a short forced mate while staying fine is a Miss too.
-    if (['best', 'excellent', 'good', 'inaccuracy'].includes(cls) && !isBest && bestScore.mate > 0 && bestScore.mate <= 3 && !(afterScore.mate > 0)) cls = 'miss';
+    // Missing a short forced mate is a Miss unless the move played still wins easily.
+    let missedMate = null;
+    if (!isBest && bestScore.mate > 0 && bestScore.mate <= 3 && !(afterScore.mate > 0) && !afterScore.terminal) {
+      missedMate = bestScore.mate;
+      if (['best', 'excellent', 'good', 'inaccuracy'].includes(cls) && epAfter < 0.95) cls = 'miss';
+    }
 
-    // Great: the only good move in the position.
+    // Great: the only good move. Not for trades, grabbing loose pieces or escaping check.
     if ((cls === 'best' || cls === 'excellent') && secondLine) {
       const epSecond = expectedPoints(secondLine.score);
       const gap = epBest - epSecond;
-      const lastMove = game.moves[i - 1];
-      const recapture = lastMove && lastMove.captured && mv.uci.slice(2, 4) === lastMove.uci.slice(2, 4);
       const ownPrev = moves[i - 2];
       const alreadyMating = bestScore.mate > 0 && ownPrev && ownPrev.bestScore.mate > 0;
       const mates = scores[i + 1].terminal === '1-0' || scores[i + 1].terminal === '0-1';
-      if (gap >= 0.15 && epSecond < 0.9 && !recapture && !alreadyMating && !mates && loss <= 0.01) cls = 'great';
+      const inCheck = mv.san && new Chess(mv.fenBefore).inCheck();
+      let plainCapture = false;
+      if (mv.captured) {
+        const c = new Chess(mv.fenBefore);
+        c.move({ from: mv.from, to: mv.to, promotion: mv.promotion || undefined });
+        plainCapture = VALUE[mv.captured] - see(c, mv.to) >= 0;
+      }
+      if (gap >= 0.2 && epSecond < 0.9 && !plainCapture && !inCheck && !alreadyMating && !mates && loss <= 0.01) cls = 'great';
     }
-    // Brilliant: a sound sacrifice.
-    if (['best', 'excellent', 'great'].includes(cls) && loss <= 0.02 && epAfter >= 0.45 && !mv.promotion) {
+    // Brilliant: a sound piece sacrifice (not just a pawn).
+    let sacrificed = null;
+    // Not when you were already completely winning anyway, unless the sacrifice forces mate.
+    const alreadyWon = epBest >= 0.97 && !(afterScore.mate > 0 && !(moves[i - 2]?.bestScore.mate > 0));
+    if (['best', 'excellent', 'great'].includes(cls) && loss <= 0.02 && epAfter > 0.53 && !alreadyWon && !mv.promotion) {
       const pvAfter = evals[i + 1]?.lines?.[0]?.pv || [];
-      if (isSacrifice(mv.fenBefore, mv.uci, pvAfter, color)) cls = 'brilliant';
+      const sac = isSacrifice(mv.fenBefore, mv.uci, pvAfter, color);
+      if (sac && VALUE[sac] >= 3) { sacrificed = sac; cls = 'brilliant'; }
     }
 
     const phase = phaseOf(mv.fenAfter, i + 1, phaseState);
     moves.push({
-      ...mv, ply: i + 1, cls, opening, loss, epBest, epAfter, isBest, bestUci,
+      ...mv, ply: i + 1, cls, opening, loss, epBest, epAfter, isBest, bestUci, sacrificed, missedMate,
+      bestMover: bestScore, afterMover: afterScore,
+      prevMove: game.moves[i - 1] || null, prevCls: prev?.cls || null,
+      bestEvalText: moverEval(bestLine ? toWhite(bestLine.score, mv.fenBefore) : scores[i], color),
+      afterEvalText: moverEval(scores[i + 1], color),
       bestScore, afterScore: scores[i + 1], phase, accuracy: accuracy.perMove[i],
       bestSan: bestUci ? uciLineToSan(mv.fenBefore, [bestUci])[0] : null,
       bestLine: bestLine ? uciLineToSan(mv.fenBefore, bestLine.pv, 8) : [],
@@ -278,61 +366,170 @@ export function buildReview(game, evals, book) {
   return { moves, scores, wins, sides, opening, keyMoments };
 }
 
-function describeAdvantage(ep) {
-  if (ep >= 0.97) return 'winning';
-  if (ep >= 0.75) return 'clearly better';
-  if (ep >= 0.6) return 'slightly better';
-  if (ep > 0.4) return 'equal';
-  if (ep > 0.25) return 'slightly worse';
-  if (ep > 0.03) return 'clearly worse';
+// ------------------------------------------------------------------ coach text
+// Words follow the eval in pawns (what players think in), not win probability.
+
+/** Mover-POV score -> centipawns, mates as ±10000. */
+const cpOf = (s) => (s.mate !== undefined ? (s.mate > 0 ? 10000 : -10000) : s.cp);
+
+function level(s) {
+  if (s.terminal) return s.terminal === '½-½' ? 'equal' : null;
+  const cp = cpOf(s);
+  if (cp >= 300) return 'winning';
+  if (cp >= 150) return 'clearly better';
+  if (cp >= 50) return 'slightly better';
+  if (cp > -50) return 'equal';
+  if (cp > -150) return 'slightly worse';
+  if (cp > -300) return 'clearly worse';
   return 'losing';
 }
 
-function consequence(m) {
-  const after = m.afterScore;
-  const moverMate = after.mate !== undefined ? (m.color === 'w' ? after.mate : -after.mate) : null;
-  if (moverMate !== null && moverMate < 0 && !after.terminal) return `It allows a forced mate in ${Math.ceil(Math.abs(moverMate))}.`;
-  const { deltas, firstCapture } = pvMaterial(m.fenAfter, (m.replyUci || []), m.color, 4);
-  const lost = deltas.length ? -deltas[Math.min(deltas.length, 4) - 1] : 0;
-  if (firstCapture && lost >= 1) {
-    const what = lost >= 8 ? 'your queen' : lost >= 5 ? 'a rook' : lost >= 2 ? (lost === 2 ? 'the exchange' : `your ${PIECE_NAME[firstCapture.captured]}`) : 'a pawn';
-    return `After ${firstCapture.san}, you lose ${what}.`;
+/** +1.4 / −0.6 / mate in 3 / mated in 2, from a mover-POV score. */
+function evalText(s) {
+  if (!s || s.terminal) return '';
+  if (s.mate !== undefined) return s.mate > 0 ? `mate in ${Math.round(s.mate)}` : `mated in ${Math.abs(Math.round(s.mate))}`;
+  const v = s.cp / 100;
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
+}
+const moverEval = (score, color) => evalText(forColor(score, color));
+
+/** "You're winning (+3.4)." for a mover-POV score. */
+function situationOf(s) {
+  if (s.mate !== undefined && !s.terminal) {
+    const n = Math.abs(Math.round(s.mate));
+    if (s.mate > 0) return n === 1 ? 'You have mate in one.' : `You have a forced mate in ${n}.`;
+    return n === 1 ? 'You face mate in one.' : `You face a forced mate in ${n}.`;
   }
-  return `Your position goes from ${describeAdvantage(m.epBest)} to ${describeAdvantage(m.epAfter)}.`;
+  const e = evalText(s) ? ` (${evalText(s)})` : '';
+  switch (level(s)) {
+    case 'winning': return `You're winning${e}.`;
+    case 'clearly better': return `You're clearly better${e}.`;
+    case 'slightly better': return `You're slightly better${e}.`;
+    case 'equal': return `The position is about equal${e}.`;
+    case 'slightly worse': return `You're slightly worse${e}.`;
+    case 'clearly worse': return `You're clearly worse${e}.`;
+    default: return `You're losing${e}.`;
+  }
+}
+/** Situation sentence for a white-POV score, from `color`'s side (used for the opponent's moves too). */
+export const situationFor = (whiteScore, color) => situationOf(forColor(whiteScore, color));
+
+const an = (w) => (/^[aeiou]/.test(w) ? `an ${w}` : `a ${w}`);
+const pick = (m, options) => options[m.ply % options.length];
+
+/** How the position changed between the best move and the move played. */
+function describeChange(m) {
+  const b = m.bestMover, a = m.afterMover;
+  const l1 = level(b), l2 = level(a);
+  const nums = evalText(b) && evalText(a) ? ` (${evalText(b)} → ${evalText(a)})` : '';
+  if (l1 && l2 && l1 !== l2) {
+    if (l1 === 'winning') return `It lets a winning position slip: you're now ${l2 === 'equal' ? 'only equal' : l2}${nums}.`;
+    return `It turns ${an(l1)} position into ${an(l2)} one${nums}.`;
+  }
+  switch (l1) {
+    case 'winning': return `You're still winning, but it makes the job harder${nums}.`;
+    case 'clearly better': case 'slightly better': return `You keep an edge, but it shrinks${nums}.`;
+    case 'equal': return `It's still about equal, but you give up some ground${nums}.`;
+    case 'losing': return `Your position was already difficult, and this makes it worse${nums}.`;
+    default: return `Your position gets harder${nums}.`;
+  }
 }
 
-function bestIdea(m) {
-  const bs = m.bestScore;
-  if (bs.mate !== undefined && bs.mate > 0) return `${m.bestSan} forces mate in ${bs.mate}.`;
-  const { deltas } = pvMaterial(m.fenBefore, m.bestUciLine || [], m.color, 5);
-  const gain = deltas.length ? deltas[Math.min(deltas.length, 4) - 1] : 0;
-  if (gain >= 1) {
-    const what = gain >= 8 ? 'the queen' : gain >= 5 ? 'a rook' : gain >= 3 ? 'a piece' : gain === 2 ? 'the exchange' : 'a pawn';
-    return `${m.bestSan} wins ${what}.`;
-  }
-  return `The best move was ${m.bestSan}.`;
+/** Is a material claim backed by the evals? (Stops "wins a queen" when the line just stops mid-exchange.) */
+function believable(m, pawns) {
+  const b = cpOf(m.bestMover), a = cpOf(m.afterMover);
+  if (Math.abs(b) >= 600 && Math.abs(a) >= 600) return true; // both decided: evals saturate
+  return b - a >= Math.min(pawns * 60, 350);
 }
+
+const isRecapture = (m) => m.prevMove?.captured && m.bestUci?.slice(2, 4) === m.prevMove.uci.slice(2, 4);
+
+/** What the played move allows. */
+function consequence(m) {
+  const after = m.afterMover;
+  if (after.mate !== undefined && after.mate < 0 && !after.terminal) {
+    const n = Math.ceil(Math.abs(after.mate));
+    const first = m.replyLine[0] ? `, starting with ${m.replyLine[0]}` : '';
+    return n === 1 ? `It allows mate in one${m.replyLine[0] ? ` with ${m.replyLine[0]}` : ''}.` : `It allows a forced mate in ${n}${first}.`;
+  }
+  const played = settle(m.fenBefore, [m.uci, ...m.replyUci], m.color, true);
+  const best = settle(m.fenBefore, m.bestUciLine, m.color, true);
+  const lostPawns = best.net - played.net;
+  if (played.net <= -1 && lostPawns >= 1 && m.replyLine.length && believable(m, lostPawns)) {
+    const what = describeTrade(played.lost, played.won);
+    if (what) return `After ${m.replyLine[0]}, you lose ${what}.`;
+  }
+  return describeChange(m);
+}
+
+/** What the engine's move would have achieved. */
+function bestIdea(m) {
+  const bs = m.bestMover;
+  const best = m.bestSan;
+  if (!best) return '';
+  if (bs.mate !== undefined && bs.mate > 0) return bs.mate === 1 ? `${best} was mate in one.` : `${best} forces mate in ${bs.mate}.`;
+  const bestLine = settle(m.fenBefore, m.bestUciLine, m.color, true);
+  const played = settle(m.fenBefore, [m.uci, ...m.replyUci], m.color, true);
+  if (bestLine.net >= 1 && played.net < 1 && bestLine.net - played.net >= 1 && believable(m, bestLine.net - played.net)) {
+    if (isRecapture(m) && bestLine.net <= VALUE[m.prevMove.captured]) return `${best}, taking back the ${PIECE_NAME[m.prevMove.captured]}, was best.`;
+    const what = describeTrade(bestLine.won, bestLine.lost, false);
+    if (what) return `${best} wins ${what}.`;
+  }
+  const e = evalText(bs) ? ` (${evalText(bs)})` : '';
+  switch (level(bs)) {
+    case 'winning': return `${best} keeps a winning position${e}.`;
+    case 'clearly better': case 'slightly better': return `${best} keeps your advantage${e}.`;
+    case 'equal': return `${best} keeps the balance${e}.`;
+    case 'slightly worse': return `${best} keeps you in the game${e}.`;
+    default: return `${best} was the toughest defence${e}.`;
+  }
+}
+
+const PIECE_SAC = { p: 'a pawn', n: 'a knight', b: 'a bishop', r: 'a rook', q: 'your queen' };
 
 export function coachComment(m, opening) {
   const san = m.san;
+  const punishes = ['mistake', 'blunder'].includes(m.prevCls);
+  const sit = situationOf(m.afterMover);
+  const mateNote = m.missedMate && m.cls !== 'miss' ? ` (${m.bestSan} was mate in ${m.missedMate}.)` : '';
   switch (m.cls) {
-    case 'book': return `${san} is a book move.${opening ? ` ${opening.name} (${opening.eco}).` : ''}`;
+    case 'book': return opening ? `${san} is a book move in the ${opening.name}.` : `${san} is a book move.`;
     case 'forced': return `${san} is the only legal move.`;
-    case 'brilliant': return `${san} is brilliant! You sacrifice material, and the engine agrees it's the best way forward.`;
-    case 'great': return `${san} is a great move: the only move that keeps your position ${describeAdvantage(m.epAfter)}.`;
+    case 'brilliant': return `${san} is brilliant! You sacrifice ${PIECE_SAC[m.sacrificed] || 'material'}, and it works. ${sit}`;
+    case 'great': {
+      if (punishes) return `${san} is a great move: the only one that punishes your opponent's mistake. ${sit}`;
+      const l = level(m.afterMover);
+      const what = ['winning', 'clearly better', 'slightly better'].includes(l) ? 'keeps your advantage' : l === 'equal' ? 'holds the balance' : 'keeps you in the game';
+      return `${san} is a great move: the only one that ${what}. Every other move was clearly worse.`;
+    }
     case 'best': {
       if (m.afterScore.terminal === '1-0' || m.afterScore.terminal === '0-1') return `${san} is checkmate!`;
-      return `${san} is the best move. Your position is ${describeAdvantage(m.epAfter)}.`;
+      if (m.afterScore.terminal) return `${san} is the best move, and the game ends in a draw.`;
+      if (m.afterMover.mate > 0) return `${san} is the best move. ${sit}`;
+      if (punishes) return `${san} is the best move, punishing your opponent's mistake. ${sit}`;
+      const gain = settle(m.fenBefore, [m.uci, ...m.replyUci], m.color, true);
+      const takesBack = m.prevMove?.captured && m.uci.slice(2, 4) === m.prevMove.uci.slice(2, 4);
+      if (gain.net >= 1 && !takesBack && cpOf(m.afterMover) > -150 && (cpOf(m.afterMover) >= 60 * gain.net || cpOf(m.afterMover) >= 600)) {
+        const what = describeTrade(gain.won, gain.lost, false);
+        if (what) return `${san} is the best move, winning ${what}. ${sit}`;
+      }
+      if (level(m.afterMover) === 'losing' || level(m.afterMover) === 'clearly worse') return `${pick(m, [`${san} is the best move in a difficult position.`, `${san} is the most stubborn defence.`, `${san} is the best try here.`])} ${sit}`;
+      return `${pick(m, [`${san} is the best move.`, `${san} is the engine's top choice.`, `${san} is spot on.`])} ${sit}`;
     }
-    case 'excellent': return `${san} is excellent. ${m.bestSan} was slightly more precise.`;
-    case 'good': return `${san} is good. The best move was ${m.bestSan}.`;
-    case 'inaccuracy': return `${san} is an inaccuracy. ${consequence(m)} ${bestIdea(m)}`;
-    case 'mistake': return `${san} is a mistake. ${consequence(m)} ${bestIdea(m)}`;
-    case 'blunder': return `${san} is a blunder. ${consequence(m)} ${bestIdea(m)}`;
-    case 'miss': return `${san} misses a chance after your opponent's error. ${bestIdea(m)}`;
+    case 'excellent': return `${san} is excellent, nearly as good as ${m.bestSan}. ${sit}${mateNote}`;
+    case 'good': return `${san} is a good move, but ${m.bestSan} was stronger (${m.bestSan} ${evalText(m.bestMover)}, ${san} ${evalText(m.afterMover)}).${mateNote}`;
+    case 'inaccuracy': case 'mistake': case 'blunder': {
+      const label = { inaccuracy: 'an inaccuracy', mistake: 'a mistake', blunder: 'a blunder' }[m.cls];
+      const c = consequence(m);
+      const idea = bestIdea(m);
+      // Don't repeat the same numbers twice.
+      const ideaText = c.includes('→') ? idea.replace(/ \([^)]*\)\.$/, '.') : idea;
+      return [`${san} is ${label}.`, c, ideaText].filter(Boolean).join(' ');
+    }
+    case 'miss': {
+      if (m.missedMate) return `${san} misses a forced mate: ${m.missedMate === 1 ? `${m.bestSan} was mate in one` : `${m.bestSan} mates in ${m.missedMate}`}. ${sit}`;
+      return `Your opponent's last move was a mistake, but ${san} doesn't punish it. ${bestIdea(m)}`;
+    }
     default: return san;
   }
 }
-
-/** Accuracy colour for UI */
-export const accuracyLabel = (a) => (a == null ? '—' : a.toFixed(1));
