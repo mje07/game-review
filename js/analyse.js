@@ -1,5 +1,5 @@
 // Runs the engine over every position of a game.
-import { Chess } from '../vendor/chess.js';
+import { Chess } from '../vendor/chess.js?v=da0864b4e6';
 
 export function terminalOf(fen) {
   const c = new Chess(fen);

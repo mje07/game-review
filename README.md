@@ -2,7 +2,7 @@
 
 A free, chess.com-style **Game Review** that runs Stockfish 19 in your browser, so nothing is uploaded and there's no server.
 
-**Live:** https://mje07.github.io/lichess-game-review/
+**Live:** https://mje07.github.io/game-review/
 
 Load a game from a game link, a username or a pasted PGN. To share a review, use a link like `?game=<gameId>`.
 
@@ -39,6 +39,8 @@ npm install                                # only for the tools/ scripts
 python -m http.server                      # then open http://localhost:8000
 node tools/test-review.mjs [game.pgn] [depth]   # runs the review pipeline in Node
 ```
+
+Run `node tools/stamp.mjs` before each commit. It adds version tags to script and stylesheet URLs, so browsers never mix cached old files with new ones after a deploy.
 
 ## Credits and licence
 

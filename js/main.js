@@ -1,10 +1,10 @@
-import { Chessground } from '../vendor/chessground/chessground.js';
-import { Chess } from '../vendor/chess.js';
-import { Engine } from './engine.js';
-import { analyseGame, terminalOf } from './analyse.js';
-import { buildReview, CLASSES, CLASS_ORDER, formatScore, formatLine, uciLineToSan, toWhite, forColor } from './review.js';
-import { gameFromPgn, gameIdFromLink, fetchGameById, fetchUserGamesA, fetchUserGamesB, START_FEN } from './games.js';
-import { winPercent, expectedPoints } from './math.js';
+import { Chessground } from '../vendor/chessground/chessground.js?v=da0864b4e6';
+import { Chess } from '../vendor/chess.js?v=da0864b4e6';
+import { Engine } from './engine.js?v=da0864b4e6';
+import { analyseGame, terminalOf } from './analyse.js?v=da0864b4e6';
+import { buildReview, CLASSES, CLASS_ORDER, formatScore, formatLine, uciLineToSan, toWhite, forColor } from './review.js?v=da0864b4e6';
+import { gameFromPgn, gameIdFromLink, fetchGameById, fetchUserGamesA, fetchUserGamesB, START_FEN } from './games.js?v=da0864b4e6';
+import { winPercent, expectedPoints } from './math.js?v=da0864b4e6';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,7 +27,7 @@ const state = {
 };
 
 let book;
-const bookReady = fetch('data/openings.json').then((r) => r.json()).then((j) => { book = { names: j.names, book: new Set(j.book) }; });
+const bookReady = fetch('data/openings.json?v=da0864b4e6').then((r) => r.json()).then((j) => { book = { names: j.names, book: new Set(j.book) }; });
 
 let engine, liveEngine;
 const getEngine = () => (engine ??= new Engine());
@@ -131,6 +131,7 @@ async function startReview(pgn, source, orientation = 'white') {
   let game;
   try { game = gameFromPgn(pgn); } catch (err) { return setError(err.message?.includes('Invalid') || err.message?.includes('nvalid') ? `Couldn't read that PGN: ${err.message}` : (err.message || "Couldn't read that PGN.")); }
   if (!game.moves.length) return setError('That game has no moves.');
+  if (typeof WebAssembly !== 'object' || typeof Worker !== 'function') return setError("This browser can't run the chess engine (it needs WebAssembly and Web Workers).");
   abort?.abort();
   abort = new AbortController();
   const depth = +$('sel-depth').value;
@@ -178,7 +179,12 @@ async function startReview(pgn, source, orientation = 'white') {
     $('progress-card').hidden = true;
     $('import-card').hidden = false;
     state.mode = 'idle';
-    if (err.name !== 'AbortError') { console.error(err); setError(`Analysis failed: ${err.message}`); }
+    if (err.name !== 'AbortError') {
+      console.error(err);
+      engine?.terminate();
+      engine = null; // start a fresh engine next time
+      setError(`Analysis failed: ${err.message}`);
+    }
   }
 }
 

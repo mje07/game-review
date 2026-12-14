@@ -1,5 +1,5 @@
 // Game import: PGN text, game links and usernames.
-import { Chess } from '../vendor/chess.js';
+import { Chess } from '../vendor/chess.js?v=da0864b4e6';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 

@@ -1,7 +1,7 @@
 {
-  "name": "lichess-game-review",
+  "name": "game-review",
   "version": "1.0.0",
-  "description": "Chess.com-style game review for lichess games, running Stockfish in the browser.",
+  "description": "Chess.com-style game review, running Stockfish in the browser.",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-or-later",

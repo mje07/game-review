@@ -9,9 +9,16 @@ export class Engine {
       const line = typeof e.data === 'string' ? e.data : String(e.data);
       for (const l of [...this.listeners]) l(line);
     };
+    // Rejects if the worker crashes, so callers get an error instead of waiting forever.
+    this.crashed = new Promise((_, reject) => {
+      this.worker.onerror = (e) => reject(new Error(`Stockfish crashed${e.message ? `: ${e.message}` : ''}. Try reloading the page.`));
+    });
+    this.crashed.catch(() => {});
     this.queue = Promise.resolve();
     this.multiPv = 1;
-    this.ready = this.#init();
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Stockfish didn't start within 30 seconds. Your browser may not support WebAssembly, or the engine file failed to download.")), 30000));
+    this.ready = Promise.race([this.#init(), this.crashed, timeout]);
+    this.ready.catch(() => {});
   }
 
   #send(cmd) { this.worker.postMessage(cmd); }
@@ -62,7 +69,7 @@ export class Engine {
       const done = this.#waitFor((l) => l.startsWith('bestmove'));
       this.#send(`position fen ${fen}`);
       this.#send(movetime ? `go movetime ${movetime}` : `go depth ${depth}`);
-      const best = await done;
+      const best = await Promise.race([done, this.crashed]);
       this.listeners.delete(handler);
       const bestmove = best.split(' ')[1];
       return { lines: lines.filter(Boolean), bestmove: bestmove === '(none)' ? null : bestmove };
